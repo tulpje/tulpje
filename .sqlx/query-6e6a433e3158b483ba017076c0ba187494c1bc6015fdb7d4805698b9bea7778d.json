@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs\nSET\n  -- NOTE: need to cast to avoid error about inconsistent type\n\tstatus = CAST($2 AS job_status),\n  finished_at = CASE\n    WHEN $2 IN ('processed', 'dead') THEN NOW()\n    ELSE NULL\n  END\nWHERE\n\tuuid = $1;\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "job_status",
+            "kind": {
+              "Enum": [
+                "pending",
+                "busy",
+                "dead",
+                "processed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e6a433e3158b483ba017076c0ba187494c1bc6015fdb7d4805698b9bea7778d"
+}
