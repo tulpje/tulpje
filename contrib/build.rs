@@ -6,7 +6,7 @@ fn check_output(prog: &str, args: &[&str]) -> Result<String, Box<dyn std::error:
     let result = Command::new(prog).args(args).output()?;
     if !result.status.success() {
         return Err(format!(
-            "command exited unsuccesfully ({})",
+            "command `{args:?}` exited unsuccesfully ({})",
             result
                 .status
                 .code()
