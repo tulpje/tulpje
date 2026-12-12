@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n  uuid,\n  job_uuid,\n  success,\n  created_at AS \"created_at: jiff_sqlx::DateTime\",\n  duration,\n  additional_info\nFROM\n  job_results\nWHERE\n  job_uuid = $1\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "job_results",
+            "name": "uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "job_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "job_results",
+            "name": "job_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "success",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "job_results",
+            "name": "success"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at: jiff_sqlx::DateTime",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "job_results",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "duration",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "job_results",
+            "name": "duration"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "additional_info",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_results",
+            "name": "additional_info"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4f8359ba324e8054dac43e43e57437ccc233f79c9aebbdf0058c469eace79a94"
+}
