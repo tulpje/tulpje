@@ -1,5 +1,6 @@
 use clap::Parser;
 use std::str::FromStr;
+use tokio::signal::unix::SignalKind;
 
 #[derive(Debug, Parser)]
 struct Args {
@@ -35,6 +36,21 @@ impl FromStr for QueueConfig {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::try_parse()?;
     println!("{args:?}");
+
+    // register signal handlers
+    let mut sigterm = tokio::signal::unix::signal(SignalKind::terminate())
+        .expect("error registering SIGTERM handler");
+    let mut sigint = tokio::signal::unix::signal(SignalKind::interrupt())
+        .expect("error registering SIGINT (Ctrl+C) handler");
+
+    // listen for SIGTERM/SIGINT signal
+    {
+        tokio::select! {
+            _ = sigint.recv() => {},
+            _ = sigterm.recv() => {},
+        }
+        tracing::info!("shutting down...");
+    }
 
     Ok(())
 }
