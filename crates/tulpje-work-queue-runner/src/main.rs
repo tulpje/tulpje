@@ -1,11 +1,13 @@
 use std::str::FromStr;
 
 use clap::Parser;
-
+use tokio::{
+    signal::unix::SignalKind,
+    task::{AbortHandle, JoinSet},
+};
+use tokio_util::sync::CancellationToken;
 
 use tulpje_common::version;
-
-use tokio::signal::unix::SignalKind;
 
 #[derive(Debug, Parser)]
 struct Args {
@@ -46,6 +48,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::try_parse()?;
     println!("{args:?}");
 
+    let mut runners = JoinSet::new();
+    let mut handles: Vec<AbortHandle> = Vec::new();
+    let cancel_token = CancellationToken::new();
+
+    for queue_config in args.queue {
+        for runner_num in 0..queue_config.parallelism {
+            let child_token = cancel_token.child_token();
+            let queue_name = queue_config.name.clone();
+
+            handles.push(
+                runners
+                    .spawn(async move { queue_runner(queue_name, runner_num, child_token).await }),
+            );
+        }
+    }
+
     // register signal handlers
     let mut sigterm = tokio::signal::unix::signal(SignalKind::terminate())
         .expect("error registering SIGTERM handler");
@@ -58,8 +76,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ = sigint.recv() => {},
             _ = sigterm.recv() => {},
         }
-        tracing::info!("shutting down...");
     }
 
+    tracing::info!("shutting down...");
+    cancel_token.cancel();
+
+    Ok(())
+}
+
+async fn queue_runner(
+    name: String,
+    runner_num: u8,
+    cancel_token: CancellationToken,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    tracing::debug!("[{name}-{runner_num}] started");
+    loop {
+        if cancel_token.is_cancelled() {
+            break;
+        }
+    }
+
+    tracing::debug!("[{name}-{runner_num}] finished");
     Ok(())
 }
