@@ -3470,6 +3470,7 @@ version = "0.26.1-rc.5"
 dependencies = [
  "clap",
  "tokio",
+ "tracing",
  "tulpje-work-queue",
 ]
 
