@@ -1,12 +1,23 @@
+use std::collections::HashMap;
+
 use sqlx::PgPool;
+
+pub struct QueueConfig {
+    name: String,
+    workers: u8,
+}
 
 pub struct WorkerManager {
     db: PgPool,
+    queues: HashMap<String, QueueConfig>,
 }
 
 impl WorkerManager {
-    pub fn new(db: PgPool) -> Self {
-        Self { db }
+    fn new(db: PgPool, queues: Vec<QueueConfig>) -> Self {
+        Self {
+            db,
+            queues: queues.into_iter().map(|v| (v.name.clone(), v)).collect(),
+        }
     }
 
     pub fn build(db: PgPool) -> WorkerManagerBuilder {
@@ -22,11 +33,15 @@ impl WorkerManager {
 
 pub struct WorkerManagerBuilder {
     db: PgPool,
+    queues: Vec<QueueConfig>,
 }
 
 impl WorkerManagerBuilder {
     pub fn new(db: PgPool) -> Self {
-        Self { db }
+        Self {
+            db,
+            queues: Vec::new(),
+        }
     }
 
     #[must_use]
@@ -39,12 +54,13 @@ impl WorkerManagerBuilder {
 
     #[must_use]
     pub fn queue(mut self, name: String, workers: u8) -> Self {
+        self.queues.push(QueueConfig { name, workers });
         self
     }
 
     #[must_use]
     pub fn build(self) -> WorkerManager {
-        WorkerManager::new(self.db)
+        WorkerManager::new(self.db, self.queues)
     }
 }
 
