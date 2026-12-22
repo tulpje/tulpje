@@ -9,6 +9,7 @@ rust-version.workspace = true
 edition.workspace = true
 
 [dependencies]
+clap = { version = "4.6.10", features = ["derive", "env"] }
 tulpje-work-queue = { version = "0.1.0", path = "../tulpje-work-queue" }
 
 [lints]
