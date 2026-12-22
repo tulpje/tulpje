@@ -2,6 +2,8 @@ use clap::Parser;
 use std::str::FromStr;
 use tokio::signal::unix::SignalKind;
 
+use tulpje_common::version;
+
 #[derive(Debug, Parser)]
 struct Args {
     #[arg(short, long, value_parser = QueueConfig::from_str)]
@@ -34,6 +36,10 @@ impl FromStr for QueueConfig {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // set-up logging
+    tulpje_common::logging::init();
+    tracing::info!("starting tulpje-work-queue-runner {} ...", version!());
+
     let args = Args::try_parse()?;
     println!("{args:?}");
 

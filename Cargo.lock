@@ -3475,6 +3475,7 @@ dependencies = [
  "clap",
  "tokio",
  "tracing",
+ "tulpje-common",
  "tulpje-work-queue",
 ]
 
