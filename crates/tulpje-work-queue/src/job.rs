@@ -5,6 +5,11 @@ use uuid::Uuid;
 
 use tulpje_framework::Error;
 
+use crate::job_builder::JobBuilder;
+
+pub(crate) const DEFAULT_PRIORITY: u8 = 50;
+pub(crate) const DEFAULT_RETRIES: u8 = 3;
+
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "job_status")]
 #[sqlx(rename_all = "lowercase")]
@@ -43,6 +48,12 @@ pub(crate) struct Job<T> {
     pub(crate) created_at: jiff::civil::DateTime,
     pub(crate) last_retrieved_at: Option<jiff::civil::DateTime>,
     pub(crate) finished_at: Option<jiff::civil::DateTime>,
+}
+
+impl<T> Job<T> {
+    pub fn builder(queue: impl Into<String>, name: impl Into<String>, data: T) -> JobBuilder<T> {
+        JobBuilder::new(queue, name, data)
+    }
 }
 
 impl<T> From<DbJob<T>> for Job<T> {
