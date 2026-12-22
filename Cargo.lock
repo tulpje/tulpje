@@ -3351,6 +3351,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tulpje-work-queue-runner"
+version = "0.26.1-rc.5"
+dependencies = [
+ "tulpje-work-queue",
+]
+
+[[package]]
 name = "twilight-cache-inmemory"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
