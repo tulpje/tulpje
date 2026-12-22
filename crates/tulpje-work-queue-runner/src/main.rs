@@ -32,7 +32,8 @@ impl FromStr for QueueConfig {
     }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::try_parse()?;
     println!("{args:?}");
 
