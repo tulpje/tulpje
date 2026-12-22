@@ -2,7 +2,10 @@ use serde::{Serialize, de::DeserializeOwned};
 use sqlx::PgExecutor;
 use std::hash::Hash;
 
-use crate::job::{self, Job};
+use crate::{
+    job::{self, Job},
+    task::Task,
+};
 
 #[derive(Debug, Clone)]
 pub struct JobBuilder<T> {
@@ -11,7 +14,6 @@ pub struct JobBuilder<T> {
     data: T,
     priority: u8,
     retries: u8,
-    unique: bool,
 }
 
 impl<T> JobBuilder<T> {
@@ -22,7 +24,6 @@ impl<T> JobBuilder<T> {
             data,
             priority: job::DEFAULT_PRIORITY,
             retries: job::DEFAULT_RETRIES,
-            unique: false,
         }
     }
 
@@ -38,26 +39,11 @@ impl<T> JobBuilder<T> {
         self
     }
 
-    #[must_use]
-    pub fn unique(mut self, unique: bool) -> Self {
-        self.unique = unique;
-        self
-    }
-
     pub async fn create(self, db: impl PgExecutor<'_>) -> Result<Job<T>, tulpje_framework::Error>
     where
-        T: Hash + Serialize + DeserializeOwned + Send + Sync + Unpin,
+        T: Task + Hash + Serialize + DeserializeOwned + Send + Sync + Unpin,
     {
-        job::create(
-            db,
-            self.queue,
-            self.name,
-            self.data,
-            self.priority,
-            self.retries,
-            self.unique,
-        )
-        .await
+        job::create(db, self.queue, self.data, self.priority, self.retries).await
     }
 }
 

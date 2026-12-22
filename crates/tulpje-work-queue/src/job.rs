@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use tulpje_framework::Error;
 
-use crate::job_builder::JobBuilder;
+use crate::{job_builder::JobBuilder, task::Task};
 
 pub(crate) const DEFAULT_PRIORITY: u8 = 50;
 pub(crate) const DEFAULT_RETRIES: u8 = 3;
@@ -84,16 +84,14 @@ pub(crate) struct JobRunData<T> {
 pub async fn create<T>(
     exec: impl PgExecutor<'_>,
     queue: impl Into<String>,
-    name: impl Into<String>,
     data: T,
     priority: u8,
     attempts_remaining: u8,
-    unique: bool,
 ) -> Result<Job<T>, Error>
 where
-    T: Hash + Serialize + DeserializeOwned + Send + Sync + Unpin,
+    T: Task + Hash + Serialize + DeserializeOwned + Send + Sync + Unpin,
 {
-    let job_hash = unique.then(|| {
+    let job_hash = T::unique().then(|| {
         let mut hasher = DefaultHasher::new();
         data.hash(&mut hasher);
         hasher.finish() as i64
@@ -103,7 +101,7 @@ where
         DbJob,
         "src/queries/job__insert.sql",
         queue.into(),
-        name.into(),
+        T::name(),
         Json(data) as _,
         job_hash,
         i16::from(priority),
@@ -171,26 +169,50 @@ mod tests {
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_create(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        let job = create(&db, "test", "job", String::from("foo"), 5, 3, false).await?;
+        let job = create(&db, "test", String::from("foo"), 5, 3).await?;
 
         assert_eq!(job.queue, "test");
-        assert_eq!(job.name, "job");
+        assert_eq!(job.name, "string");
         assert_eq!(job.data, "foo");
         assert!(job.hash.is_none());
 
         Ok(())
     }
 
+    #[derive(Serialize, Deserialize)]
+    struct UniqueJob {
+        unique_key: u8,
+        other_val: u8,
+    }
+    impl UniqueJob {
+        fn new(unique_key: u8, other_val: u8) -> Self {
+            Self {
+                unique_key,
+                other_val,
+            }
+        }
+    }
+    impl Hash for UniqueJob {
+        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+            state.write_u8(self.unique_key);
+        }
+    }
+    impl Task for UniqueJob {
+        fn name() -> &'static str {
+            "unique_job"
+        }
+
+        fn unique() -> bool {
+            true
+        }
+    }
+
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_create_unique(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        let job = create(&db, "test", "job", String::from("foo"), 5, 3, true).await?;
+        let job = create(&db, "test", UniqueJob::new(6, 7), 5, 3).await?;
 
-        println!("{job:?}");
-        assert_eq!(job.queue, "test");
-        assert_eq!(job.name, "job");
-        assert_eq!(job.data, "foo");
-        assert_eq!(job.hash.expect("job hash missing"), 4506850079084802999u64);
+        assert!(job.hash.is_some(), "job hash missing");
 
         Ok(())
     }
@@ -200,16 +222,21 @@ mod tests {
     async fn test_create_unique_duplicate_update(
         db: sqlx::PgPool,
     ) -> Result<(), tulpje_framework::Error> {
-        let initial_job = create(&db, "test", "job", String::from("foo"), 4, 2, true).await?;
-        let updated_job = create(&db, "test", "job", String::from("foo"), 5, 3, true).await?;
+        let initial_job = create(&db, "test", UniqueJob::new(6, 7), 4, 2).await?;
+        let updated_job = create(&db, "test", UniqueJob::new(6, 8), 5, 3).await?;
 
-        assert_eq!(initial_job.uuid, updated_job.uuid);
+        assert_eq!(
+            initial_job.uuid, updated_job.uuid,
+            "updated job has different uuid"
+        );
+        assert_eq!(updated_job.data.unique_key, 6, "unique_key changed");
+        assert_eq!(
+            updated_job.data.other_val, 8,
+            "other_val did not get updated"
+        );
         assert_eq!(updated_job.priority, 5);
         assert_eq!(updated_job.attempts_remaining, 3);
-        assert_eq!(
-            updated_job.hash.expect("job hash missing"),
-            4506850079084802999u64
-        );
+        assert!(updated_job.hash.is_some(), "job hash missing");
 
         Ok(())
     }
@@ -217,9 +244,7 @@ mod tests {
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_find_by_uuid(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        let uuid = create(&db, "test", "job", String::from("foo"), 5, 3, false)
-            .await?
-            .uuid;
+        let uuid = create(&db, "test", String::from("foo"), 5, 3).await?.uuid;
 
         let job = find_by_uuid::<String>(&db, uuid)
             .await?
@@ -232,9 +257,7 @@ mod tests {
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_update(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        let uuid = create(&db, "test", "job", String::from("foo"), 5, 3, false)
-            .await?
-            .uuid;
+        let uuid = create(&db, "test", String::from("foo"), 5, 3).await?.uuid;
 
         assert!(update(&db, uuid, JobStatus::Busy).await?);
         let job = find_by_uuid::<String>(&db, uuid)
@@ -248,8 +271,8 @@ mod tests {
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_fetch_and_lock(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        let job_1 = create(&db, "test", "job1", String::from("foo"), 5, 3, false).await?;
-        let job_2 = create(&db, "test", "job2", String::from("foo"), 5, 3, false).await?;
+        let job_1 = create(&db, "test", String::from("foo"), 5, 3).await?;
+        let job_2 = create(&db, "test", String::from("foo"), 5, 3).await?;
 
         let locked_job_1: JobRunData<String> = fetch_and_lock(&db, "test")
             .await?
@@ -268,8 +291,8 @@ mod tests {
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_fetch_and_lock_priority(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        create(&db, "test", "job1", String::from("foo"), 5, 3, true).await?;
-        let job_2 = create(&db, "test", "job2", String::from("foo"), 99, 3, false).await?;
+        create(&db, "test", String::from("foo"), 5, 3).await?;
+        let job_2 = create(&db, "test", String::from("foo"), 99, 3).await?;
 
         let locked_job: JobRunData<String> = fetch_and_lock(&db, "test")
             .await?

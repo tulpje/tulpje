@@ -75,7 +75,7 @@ mod tests {
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_store(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        let uuid = crate::job::create(&db, "test", "job", String::from("foo"), 5, 3, true)
+        let uuid = crate::job::create(&db, "test", String::from("foo"), 5, 3)
             .await?
             .uuid;
 
@@ -86,7 +86,7 @@ mod tests {
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_find_by_job_uuid(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        let uuid = crate::job::create(&db, "test", "job", String::from("foo"), 5, 3, true)
+        let uuid = crate::job::create(&db, "test", String::from("foo"), 5, 3)
             .await?
             .uuid;
 
