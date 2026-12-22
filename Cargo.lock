@@ -3472,8 +3472,14 @@ dependencies = [
 name = "tulpje-work-queue-runner"
 version = "0.26.1-rc.5"
 dependencies = [
+ "async-trait",
  "clap",
+ "figment",
+ "figment_file_provider_adapter",
+ "serde",
+ "sqlx",
  "tokio",
+ "tokio-util",
  "tracing",
  "tulpje-common",
  "tulpje-work-queue",

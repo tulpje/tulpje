@@ -1,8 +1,18 @@
 use clap::Parser;
-use std::str::FromStr;
+use sqlx::{
+    ConnectOptions as _,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
+use std::{str::FromStr, time::Duration};
 use tokio::signal::unix::SignalKind;
+use tracing::log::LevelFilter;
 
 use tulpje_common::version;
+use tulpje_work_queue::WorkerManager;
+
+use crate::config::Config;
+
+mod config;
 
 #[derive(Debug, Parser)]
 struct Args {
@@ -35,13 +45,39 @@ impl FromStr for QueueConfig {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // set-up logging
     tulpje_common::logging::init();
     tracing::info!("starting tulpje-work-queue-runner {} ...", version!());
 
+    // parse command line arguments
     let args = Args::try_parse()?;
-    println!("{args:?}");
+
+    // create config from environment vars
+    let config = Config::load().expect("error loading config");
+
+    // create postgres connection
+    let connect_opts = config
+        .database_url
+        .parse::<PgConnectOptions>()
+        .unwrap_or_else(|_| panic!("couldn't parse db url: {}", config.database_url))
+        .log_statements(LevelFilter::Trace)
+        .log_slow_statements(LevelFilter::Warn, Duration::from_secs(5));
+    let db = PgPoolOptions::new()
+        .max_connections(5)
+        .connect_with(connect_opts)
+        .await
+        .expect("error connecting to db");
+
+    // assemble the work manager
+    let mut mgr = WorkerManager::build(db);
+    for queue in args.queue {
+        mgr = mgr.queue(queue.name, queue.parallelism);
+    }
+    let mut mgr = mgr.build();
+
+    // start the work manager
+    mgr.start().await;
 
     // register signal handlers
     let mut sigterm = tokio::signal::unix::signal(SignalKind::terminate())
@@ -55,8 +91,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ = sigint.recv() => {},
             _ = sigterm.recv() => {},
         }
-        tracing::info!("shutting down...");
     }
+
+    // shut down
+    tracing::info!("shutting down...");
+    mgr.shutdown().await?;
 
     Ok(())
 }
