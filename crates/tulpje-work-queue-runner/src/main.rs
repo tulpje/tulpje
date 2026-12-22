@@ -1,13 +1,23 @@
-use std::str::FromStr;
+use std::{str::FromStr, time::Duration};
 
 use clap::Parser;
+use sqlx::{
+    ConnectOptions, PgExecutor, PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 use tokio::{
     signal::unix::SignalKind,
     task::{AbortHandle, JoinSet},
 };
 use tokio_util::sync::CancellationToken;
+use tracing::log::LevelFilter;
 
 use tulpje_common::version;
+
+// TODO:
+//  handle all queues on the same worker if no queues are specified, with 1 job at a time
+//  implement notifying when a new job gets pushed
+//  implement actual work in worker loops
 
 #[derive(Debug, Parser)]
 struct Args {
@@ -48,6 +58,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::try_parse()?;
     println!("{args:?}");
 
+    // create postgres connection
+    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL is missing");
+
+    let connect_opts = database_url
+        .parse::<PgConnectOptions>()
+        .unwrap_or_else(|_| panic!("couldn't parse db url: {}", database_url))
+        .log_statements(LevelFilter::Trace)
+        .log_slow_statements(LevelFilter::Warn, Duration::from_secs(5));
+    let db = PgPoolOptions::new()
+        .max_connections(5)
+        .connect_with(connect_opts)
+        .await
+        .expect("error connecting to db");
+
     let mut runners = JoinSet::new();
     let mut handles: Vec<AbortHandle> = Vec::new();
     let cancel_token = CancellationToken::new();
@@ -56,11 +80,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         for runner_num in 0..queue_config.parallelism {
             let child_token = cancel_token.child_token();
             let queue_name = queue_config.name.clone();
+            let runner_db = db.clone();
 
-            handles.push(
-                runners
-                    .spawn(async move { queue_runner(queue_name, runner_num, child_token).await }),
-            );
+            handles.push(runners.spawn(async move {
+                queue_runner(runner_db, queue_name, runner_num, child_token).await
+            }));
         }
     }
 
@@ -85,17 +109,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn queue_runner(
-    name: String,
+    db: PgPool,
+    queue: String,
     runner_num: u8,
     cancel_token: CancellationToken,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    tracing::debug!("[{name}-{runner_num}] started");
+    tracing::debug!("[{queue}-{runner_num}] started");
     loop {
+        tulpje_work_queue::db::process_job::<String>(&db, &queue, ()).await?;
+
         if cancel_token.is_cancelled() {
             break;
         }
     }
 
-    tracing::debug!("[{name}-{runner_num}] finished");
+    tracing::debug!("[{queue}-{runner_num}] finished");
     Ok(())
 }

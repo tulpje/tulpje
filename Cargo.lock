@@ -3469,6 +3469,7 @@ name = "tulpje-work-queue-runner"
 version = "0.26.1-rc.5"
 dependencies = [
  "clap",
+ "sqlx",
  "tokio",
  "tokio-util",
  "tracing",

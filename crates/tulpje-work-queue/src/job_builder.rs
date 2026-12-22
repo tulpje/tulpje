@@ -44,7 +44,7 @@ impl<T> JobBuilder<T> {
         self
     }
 
-    pub async fn create(self, db: impl PgExecutor<'_>) -> Result<Job<T>, tulpje_framework::Error>
+    pub async fn create<U>(self, db: impl PgExecutor<'_>) -> Result<Job<T>, tulpje_framework::Error>
     where
         T: Hash + Serialize + DeserializeOwned + Send + Sync + Unpin,
     {

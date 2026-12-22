@@ -10,6 +10,7 @@ edition.workspace = true
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive", "env"] }
+sqlx = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal"] }
 tokio-util = { workspace = true, features = ["rt"] }
 tracing = { workspace = true }
