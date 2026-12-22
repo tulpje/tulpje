@@ -9,6 +9,7 @@ rust-version.workspace = true
 edition.workspace = true
 
 [dependencies]
+async-trait = { workspace = true }
 jiff = { version = "0.2.40", features = ["serde"] }
 jiff-sqlx = { version = "0.2.2", features = ["postgres"] }
 serde = { workspace = true }

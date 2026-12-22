@@ -6,4 +6,4 @@ mod task;
 pub use task::Task;
 
 pub mod worker_manager;
-pub use worker_manager::WorkerManager;
+pub use worker_manager::{Handler, WorkerManager};

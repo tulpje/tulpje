@@ -1,22 +1,84 @@
-use std::collections::HashMap;
+use std::{any::TypeId, collections::HashMap, marker::PhantomData};
 
+use serde::de::DeserializeOwned;
 use sqlx::PgPool;
+
+use crate::job::Job;
 
 pub struct QueueConfig {
     name: String,
     workers: u8,
 }
 
+#[async_trait::async_trait]
+pub trait Handler<T>
+where
+    T: DeserializeOwned + Send + Sync,
+{
+    async fn handle(&self, data: T) -> Result<String, Box<dyn std::error::Error + Send + Sync>>;
+}
+
+#[async_trait::async_trait]
+trait InternalHandler {
+    async fn handle(
+        &self,
+        job: Job<serde_json::Value>,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync>>;
+}
+
+struct TypedHandler<T>
+where
+    T: DeserializeOwned + Send + Sync,
+{
+    handler: Box<dyn Handler<T> + Send + Sync>,
+    phantom: PhantomData<T>,
+}
+
+impl<T> TypedHandler<T>
+where
+    T: DeserializeOwned + Send + Sync,
+{
+    fn new<H>(handler: H) -> Self
+    where
+        H: Handler<T> + Send + Sync + 'static,
+    {
+        Self {
+            handler: Box::new(handler),
+            phantom: PhantomData::<T>,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl<T> InternalHandler for TypedHandler<T>
+where
+    T: DeserializeOwned + Send + Sync,
+{
+    async fn handle(
+        &self,
+        job: Job<serde_json::Value>,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+        let job_data: T = serde_json::from_value(job.data)?;
+        self.handler.handle(job_data).await
+    }
+}
+
 pub struct WorkerManager {
     db: PgPool,
     queues: HashMap<String, QueueConfig>,
+    handlers: HashMap<TypeId, Box<dyn InternalHandler + Send + Sync>>,
 }
 
 impl WorkerManager {
-    fn new(db: PgPool, queues: Vec<QueueConfig>) -> Self {
+    fn new(
+        db: PgPool,
+        queues: Vec<QueueConfig>,
+        handlers: HashMap<TypeId, Box<dyn InternalHandler + Send + Sync>>,
+    ) -> Self {
         Self {
             db,
             queues: queues.into_iter().map(|v| (v.name.clone(), v)).collect(),
+            handlers,
         }
     }
 
@@ -34,6 +96,7 @@ impl WorkerManager {
 pub struct WorkerManagerBuilder {
     db: PgPool,
     queues: Vec<QueueConfig>,
+    handlers: HashMap<TypeId, Box<dyn InternalHandler + Send + Sync>>,
 }
 
 impl WorkerManagerBuilder {
@@ -41,14 +104,18 @@ impl WorkerManagerBuilder {
         Self {
             db,
             queues: Vec::new(),
+            handlers: HashMap::new(),
         }
     }
 
     #[must_use]
-    pub fn handle<T>(
-        mut self,
-        handler: impl AsyncFnOnce(T) -> Result<String, Box<dyn std::error::Error + Send + Sync>>,
-    ) -> Self {
+    pub fn handle<T, H>(mut self, handler: H) -> Self
+    where
+        T: DeserializeOwned + Send + Sync + 'static,
+        H: Handler<T> + Send + Sync + 'static,
+    {
+        self.handlers
+            .insert(TypeId::of::<T>(), Box::new(TypedHandler::new(handler)));
         self
     }
 
@@ -60,7 +127,7 @@ impl WorkerManagerBuilder {
 
     #[must_use]
     pub fn build(self) -> WorkerManager {
-        WorkerManager::new(self.db, self.queues)
+        WorkerManager::new(self.db, self.queues, self.handlers)
     }
 }
 

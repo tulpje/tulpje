@@ -3341,6 +3341,7 @@ dependencies = [
 name = "tulpje-work-queue"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "jiff",
  "jiff-sqlx",
  "serde",
