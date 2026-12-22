@@ -3,10 +3,7 @@ use std::str::FromStr;
 use clap::Parser;
 
 
-// TODO:
-//  handle all queues on the same worker if no queues are specified, with 1 job at a time
-//  handle Ctrl+C/SIGTERM and stop all workers
-//  implement worker loops
+use tulpje_common::version;
 
 use tokio::signal::unix::SignalKind;
 
@@ -42,6 +39,10 @@ impl FromStr for QueueConfig {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // set-up logging
+    tulpje_common::logging::init();
+    tracing::info!("starting tulpje-work-queue-runner {} ...", version!());
+
     let args = Args::try_parse()?;
     println!("{args:?}");
 
