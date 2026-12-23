@@ -65,6 +65,7 @@ impl<T> From<DbJob<T>> for Job<T> {
 
 pub(crate) struct JobRunData<T> {
     pub(crate) uuid: Uuid,
+    pub(crate) name: String,
     pub(crate) data: T,
     pub(crate) attempts_remaining: u8,
 }
@@ -144,6 +145,7 @@ where
         .map(|rec| -> Result<JobRunData<T>, Error> {
             Ok(JobRunData {
                 uuid: rec.uuid,
+                name: rec.name,
                 data: serde_json::from_value(rec.data)?,
                 attempts_remaining: rec.attempts_remaining as u8,
             })
