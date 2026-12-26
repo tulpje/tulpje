@@ -47,3 +47,9 @@ impl WorkerManagerBuilder {
         WorkerManager::new(self.db)
     }
 }
+
+impl From<WorkerManagerBuilder> for WorkerManager {
+    fn from(value: WorkerManagerBuilder) -> Self {
+        value.build()
+    }
+}
