@@ -1,9 +1,11 @@
-use std::{any::TypeId, collections::HashMap, marker::PhantomData};
+use std::{any::TypeId, collections::HashMap, marker::PhantomData, sync::Arc};
 
 use serde::de::DeserializeOwned;
 use sqlx::PgPool;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 
-use crate::job::Job;
+use crate::{job::Job, worker::Worker};
 
 pub struct QueueConfig {
     name: String,
@@ -19,7 +21,7 @@ where
 }
 
 #[async_trait::async_trait]
-trait InternalHandler {
+pub(crate) trait InternalHandler {
     async fn handle(
         &self,
         job: Job<serde_json::Value>,
@@ -66,7 +68,9 @@ where
 pub struct WorkerManager {
     db: PgPool,
     queues: HashMap<String, QueueConfig>,
-    handlers: HashMap<TypeId, Box<dyn InternalHandler + Send + Sync>>,
+    handlers: Arc<HashMap<TypeId, Box<dyn InternalHandler + Send + Sync>>>,
+    shutdown: CancellationToken,
+    worker_handles: JoinSet<Result<(), Box<dyn std::error::Error + Send + Sync>>>,
 }
 
 impl WorkerManager {
@@ -78,7 +82,10 @@ impl WorkerManager {
         Self {
             db,
             queues: queues.into_iter().map(|v| (v.name.clone(), v)).collect(),
-            handlers,
+            handlers: Arc::new(handlers),
+
+            shutdown: CancellationToken::new(),
+            worker_handles: JoinSet::new(),
         }
     }
 
@@ -86,9 +93,35 @@ impl WorkerManager {
         WorkerManagerBuilder::new(db)
     }
 
-    pub async fn start(&self) {}
+    pub async fn start(&mut self) {
+        for queue in self.queues.values() {
+            for num in 0..queue.workers {
+                let worker_db = self.db.clone();
+                let worker_handlers = Arc::clone(&self.handlers);
+                let worker_shutdown = self.shutdown.clone();
+                let worker_queue_name = queue.name.clone();
 
-    pub async fn shutdown(&self) -> Result<(), tulpje_framework::Error> {
+                self.worker_handles.spawn(
+                    Worker::new(
+                        worker_db,
+                        worker_handlers,
+                        worker_shutdown,
+                        worker_queue_name,
+                        num,
+                    )
+                    .run(),
+                );
+            }
+        }
+    }
+
+    pub async fn shutdown(self) -> Result<(), tulpje_framework::Error> {
+        self.shutdown.cancel();
+        for result in self.worker_handles.join_all().await {
+            if let Err(err) = result {
+                tracing::error!("error shutting down worker: {err}");
+            }
+        }
         Ok(())
     }
 }
