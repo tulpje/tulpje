@@ -1,11 +1,11 @@
-use std::{any::TypeId, collections::HashMap, marker::PhantomData, sync::Arc};
+use std::{collections::HashMap, marker::PhantomData, sync::Arc};
 
 use serde::de::DeserializeOwned;
 use sqlx::PgPool;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::{job::Job, worker::Worker};
+use crate::{task::Task, worker::Worker};
 
 pub struct QueueConfig {
     name: String,
@@ -24,7 +24,7 @@ where
 pub(crate) trait InternalHandler {
     async fn handle(
         &self,
-        job: Job<serde_json::Value>,
+        data: serde_json::Value,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>>;
 }
 
@@ -58,17 +58,16 @@ where
 {
     async fn handle(
         &self,
-        job: Job<serde_json::Value>,
+        data: serde_json::Value,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-        let job_data: T = serde_json::from_value(job.data)?;
-        self.handler.handle(job_data).await
+        self.handler.handle(serde_json::from_value(data)?).await
     }
 }
 
 pub struct WorkerManager {
     db: PgPool,
     queues: HashMap<String, QueueConfig>,
-    handlers: Arc<HashMap<TypeId, Box<dyn InternalHandler + Send + Sync>>>,
+    handlers: Arc<HashMap<&'static str, Box<dyn InternalHandler + Send + Sync>>>,
     shutdown: CancellationToken,
     worker_handles: JoinSet<Result<(), Box<dyn std::error::Error + Send + Sync>>>,
 }
@@ -77,7 +76,7 @@ impl WorkerManager {
     fn new(
         db: PgPool,
         queues: Vec<QueueConfig>,
-        handlers: HashMap<TypeId, Box<dyn InternalHandler + Send + Sync>>,
+        handlers: HashMap<&'static str, Box<dyn InternalHandler + Send + Sync>>,
     ) -> Self {
         Self {
             db,
@@ -129,7 +128,7 @@ impl WorkerManager {
 pub struct WorkerManagerBuilder {
     db: PgPool,
     queues: Vec<QueueConfig>,
-    handlers: HashMap<TypeId, Box<dyn InternalHandler + Send + Sync>>,
+    handlers: HashMap<&'static str, Box<dyn InternalHandler + Send + Sync>>,
 }
 
 impl WorkerManagerBuilder {
@@ -144,11 +143,11 @@ impl WorkerManagerBuilder {
     #[must_use]
     pub fn handle<T, H>(mut self, handler: H) -> Self
     where
-        T: DeserializeOwned + Send + Sync + 'static,
+        T: Task + DeserializeOwned + Send + Sync + 'static,
         H: Handler<T> + Send + Sync + 'static,
     {
         self.handlers
-            .insert(TypeId::of::<T>(), Box::new(TypedHandler::new(handler)));
+            .insert(T::name(), Box::new(TypedHandler::new(handler)));
         self
     }
 
