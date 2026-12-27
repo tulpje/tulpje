@@ -8,19 +8,23 @@ use crate::{
 };
 
 #[derive(Debug, Clone)]
-pub struct JobBuilder<T> {
+pub struct JobBuilder<T>
+where
+    T: Task + DeserializeOwned + Serialize + Hash + Send + Sync + Unpin,
+{
     queue: String,
-    name: String,
     data: T,
     priority: u8,
     retries: u8,
 }
 
-impl<T> JobBuilder<T> {
-    pub fn new(queue: impl Into<String>, name: impl Into<String>, data: T) -> Self {
+impl<T> JobBuilder<T>
+where
+    T: Task + DeserializeOwned + Serialize + Hash + Send + Sync + Unpin,
+{
+    pub fn new(queue: impl Into<String>, data: T) -> Self {
         Self {
             queue: queue.into(),
-            name: name.into(),
             data,
             priority: job::DEFAULT_PRIORITY,
             retries: job::DEFAULT_RETRIES,
@@ -54,7 +58,7 @@ mod tests {
     #[ignore]
     #[sqlx::test(migrations = "../../migrations")]
     async fn test_create(db: sqlx::PgPool) -> Result<(), tulpje_framework::Error> {
-        let job = JobBuilder::new("test", "job", String::from("foo"))
+        let job = JobBuilder::new("test", String::from("foo"))
             .create(&db)
             .await?;
 

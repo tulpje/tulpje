@@ -51,8 +51,11 @@ pub struct Job<T> {
 }
 
 impl<T> Job<T> {
-    pub fn builder(queue: impl Into<String>, name: impl Into<String>, data: T) -> JobBuilder<T> {
-        JobBuilder::new(queue, name, data)
+    pub fn builder(queue: impl Into<String>, data: T) -> JobBuilder<T>
+    where
+        T: Task + DeserializeOwned + Serialize + Hash + Send + Sync + Unpin,
+    {
+        JobBuilder::new(queue, data)
     }
 }
 
