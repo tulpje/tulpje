@@ -4,12 +4,16 @@ build:
 check:
   contrib/check.sh
 
+# we specify METRICS_LISTEN_ADDR to avoid clashing ports
 gateway:
+  METRICS_LISTEN_ADDR=0.0.0.0:9000 \
   contrib/run-local.py cargo run -p tulpje-gateway
 handler:
-  # specify METRICS_LISTEN_ADDR to avoid clashing with gateway
   METRICS_LISTEN_ADDR=0.0.0.0:9001 \
     contrib/run-local.py cargo run -p tulpje-handler
+worker:
+  METRICS_LISTEN_ADDR=0.0.0.0:9002 \
+    contrib/run-local.py cargo run -p tulpje-work-queue-runner -- --queue cleanup,1
 
 test:
   contrib/run-local.py cargo nextest run -- --include-ignored
