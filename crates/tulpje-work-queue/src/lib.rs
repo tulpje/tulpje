@@ -2,6 +2,9 @@ mod job;
 mod job_builder;
 mod job_result;
 
+mod info;
+pub use info::Info;
+
 mod task;
 pub use task::Task;
 

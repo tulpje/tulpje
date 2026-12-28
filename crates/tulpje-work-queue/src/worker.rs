@@ -9,6 +9,7 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    info::Info,
     job::{self, JobStatus},
     job_result,
     worker_manager::InternalHandler,
@@ -55,7 +56,14 @@ impl Worker {
 
         // run and measure the job
         let instant_before = Instant::now();
-        let handler_result = handler.handle(job.data).await;
+        let handler_result = handler
+            .handle(
+                job.data,
+                Info {
+                    attempts_remaining: job.attempts_remaining,
+                },
+            )
+            .await;
         let (job_status, additional_info) = match handler_result {
             Ok(additional_info) => (JobStatus::Processed, additional_info),
             Err(err) if job.attempts_remaining == 0 => {
@@ -146,6 +154,7 @@ mod tests {
         async fn handle(
             &self,
             _: serde_json::Value,
+            _: Info,
         ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
             Ok("success".into())
         }

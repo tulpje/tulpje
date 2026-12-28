@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::{task::Task, worker::Worker};
+use crate::{info::Info, task::Task, worker::Worker};
 
 pub struct QueueConfig {
     name: String,
@@ -17,7 +17,11 @@ pub trait Handler<T>
 where
     T: DeserializeOwned + Send + Sync,
 {
-    async fn handle(&self, data: T) -> Result<String, Box<dyn std::error::Error + Send + Sync>>;
+    async fn handle(
+        &self,
+        data: T,
+        info: Info,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync>>;
 }
 
 #[async_trait::async_trait]
@@ -25,6 +29,7 @@ pub(crate) trait InternalHandler {
     async fn handle(
         &self,
         data: serde_json::Value,
+        info: Info,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>>;
 }
 
@@ -59,8 +64,11 @@ where
     async fn handle(
         &self,
         data: serde_json::Value,
+        info: Info,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-        self.handler.handle(serde_json::from_value(data)?).await
+        self.handler
+            .handle(serde_json::from_value(data)?, info)
+            .await
     }
 }
 
