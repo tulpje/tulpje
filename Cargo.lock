@@ -3478,6 +3478,7 @@ dependencies = [
  "clap",
  "figment",
  "figment_file_provider_adapter",
+ "pluralkit-rs",
  "serde",
  "sqlx",
  "tokio",

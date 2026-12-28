@@ -1,14 +1,17 @@
 use clap::Parser;
+use pluralkit_rs::PluralKit;
 use sqlx::{
     ConnectOptions as _,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::{str::FromStr, time::Duration};
+use std::{str::FromStr, sync::Arc, time::Duration};
 use tokio::signal::unix::SignalKind;
 use tracing::log::LevelFilter;
 
 use tulpje_common::version;
-use tulpje_mod_pluralkit::tasks::cleanup_systems::CleanupSystemsHandler;
+use tulpje_mod_pluralkit::tasks::{
+    cleanup_systems::CleanupSystemsHandler, update_system::UpdateSystemHandler,
+};
 use tulpje_work_queue::WorkerManager;
 
 use crate::config::Config;
@@ -70,8 +73,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .await
         .expect("error connecting to db");
 
+    // set up pluralkit api client
+    let pk = Arc::new(
+        PluralKit::builder()
+            .user_agent(format!("tulpje/{}", version!()))
+            .build()
+            .expect("failed to create PluralKit client"),
+    );
+
     // assemble the work manager
-    let mut mgr = WorkerManager::build(db.clone()).handle(CleanupSystemsHandler::new(db));
+    let mut mgr = WorkerManager::build(db.clone())
+        .handle(CleanupSystemsHandler::new(db.clone()))
+        .handle(UpdateSystemHandler::new(db.clone(), Arc::clone(&pk)));
     for queue in args.queue {
         mgr = mgr.queue(queue.name, queue.parallelism);
     }
