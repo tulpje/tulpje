@@ -56,7 +56,7 @@ pub fn build() -> Module<Services> {
         .task(
             "pk:cleanup-systems",
             "@daily", // once a day at midnight
-            handler_func!(tasks::cleanup_systems),
+            handler_func!(tasks::cleanup_systems::cleanup_systems),
         )
         // services
         .service(
