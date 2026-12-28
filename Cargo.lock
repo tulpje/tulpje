@@ -3414,6 +3414,7 @@ dependencies = [
  "metrics",
  "pluralkit-rs",
  "reqwest",
+ "serde",
  "serde_either",
  "sqlx",
  "thiserror 2.0.21",
@@ -3423,6 +3424,7 @@ dependencies = [
  "tulpje-cache",
  "tulpje-framework",
  "tulpje-lib",
+ "tulpje-work-queue",
  "twilight-http",
  "twilight-model",
  "twilight-util",
@@ -3482,6 +3484,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tulpje-common",
+ "tulpje-mod-pluralkit",
  "tulpje-work-queue",
 ]
 

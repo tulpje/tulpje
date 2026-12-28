@@ -8,6 +8,7 @@ use tokio::signal::unix::SignalKind;
 use tracing::log::LevelFilter;
 
 use tulpje_common::version;
+use tulpje_mod_pluralkit::tasks::cleanup_systems::CleanupSystemsHandler;
 use tulpje_work_queue::WorkerManager;
 
 use crate::config::Config;
@@ -70,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .expect("error connecting to db");
 
     // assemble the work manager
-    let mut mgr = WorkerManager::build(db);
+    let mut mgr = WorkerManager::build(db.clone()).handle(CleanupSystemsHandler::new(db));
     for queue in args.queue {
         mgr = mgr.queue(queue.name, queue.parallelism);
     }

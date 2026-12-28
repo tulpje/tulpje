@@ -19,6 +19,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal"] }
 tokio-util = { workspace = true, features = ["rt"] }
 tracing = { workspace = true }
 tulpje-common = { version = "0.26.1-rc.5", path = "../tulpje-common" }
+tulpje-mod-pluralkit = { version = "0.26.1-rc.5", path = "../tulpje-mod-pluralkit" }
 tulpje-work-queue = { version = "0.1.0", path = "../tulpje-work-queue" }
 
 [lints]

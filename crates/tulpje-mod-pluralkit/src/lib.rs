@@ -17,8 +17,9 @@ mod db;
 mod fronters;
 mod notify;
 mod roles;
-mod tasks;
 mod util;
+
+pub mod tasks;
 
 #[cfg(test)]
 mod test_utils;

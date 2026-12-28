@@ -1,4 +1,6 @@
 mod job;
+pub use job::Job;
+
 mod job_builder;
 mod job_result;
 
