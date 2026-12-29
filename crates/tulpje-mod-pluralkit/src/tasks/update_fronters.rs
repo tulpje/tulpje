@@ -7,19 +7,17 @@ use pluralkit_rs::{
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
-use tulpje_work_queue::{Handler, Info, Task};
+use tulpje_work_queue::{Handler, Info, Job, Task};
 use twilight_http::Client;
 
 use crate::{
     db::{self, ModPkSystem},
     fronters::{
-        db::get_fronters,
-        shared::{FrontChange, GetSystemFrontersError, update_system_fronters},
-        tasks::{
-            notify_front_change, notify_front_private, notify_system_not_found,
-            update_fronter_categories,
-        },
+        db::{get_fronter_categories_for_system, get_fronters},
+        shared::{FrontChange, Fronters, GetSystemFrontersError, update_system_fronters},
+        tasks::{notify_front_change, notify_front_private, notify_system_not_found},
     },
+    tasks::sync_fronter_category::SyncFronterCategory,
 };
 
 #[derive(Debug, Deserialize, Serialize, Hash)]
@@ -50,14 +48,55 @@ impl UpdateFrontersHandler {
         Self { db, pk, discord }
     }
 
+    async fn create_sync_fronter_category_jobs(
+        &self,
+        system: &ModPkSystem,
+        fronters: &Fronters,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let guild_categories = get_fronter_categories_for_system(&self.db, system.uuid)
+            .await
+            .map_err(|err| {
+                format!(
+                    "error fetching guilds for system {} from db: {}",
+                    system.uuid, err
+                )
+            })?;
+
+        for guild_category in guild_categories {
+            if let Err(err) = Job::builder(
+                "discord",
+                SyncFronterCategory::new(
+                    system.uuid,
+                    *guild_category.guild_id,
+                    *guild_category.category_id,
+                    fronters.clone(),
+                ),
+            )
+            .create(&self.db)
+            .await
+            {
+                tracing::error!(
+                    "couldn't create SyncFronterCategory job for system {} guild {} category {}: {}",
+                    system.uuid,
+                    guild_category.guild_id,
+                    guild_category.category_id,
+                    err
+                );
+            };
+        }
+
+        Ok(())
+    }
+
     async fn update(
         &self,
         system: ModPkSystem,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
         match update_system_fronters(&self.db, &system, &self.pk).await {
-            Ok(FrontChange::Changed(switch)) => {
-                update_fronter_categories(&self.db, &self.discord, &system, &switch).await?;
-                notify_front_change(&self.db, &self.discord, &system, &switch).await?;
+            Ok(FrontChange::Changed(fronters)) => {
+                self.create_sync_fronter_category_jobs(&system, &fronters)
+                    .await?;
+                notify_front_change(&self.db, &self.discord, &system, &fronters).await?;
                 Ok(format!("fronters changed for system {}", system.uuid))
             }
             Ok(FrontChange::Unchanged) => {

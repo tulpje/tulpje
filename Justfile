@@ -15,6 +15,7 @@ worker:
   METRICS_LISTEN_ADDR=0.0.0.0:9002 \
     contrib/run-local.py cargo run -p tulpje-work-queue-runner -- \
       --queue pluralkit,1 \
+      --queue discord,1 \
       --queue cleanup,1
 
 test:

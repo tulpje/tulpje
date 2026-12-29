@@ -23,7 +23,7 @@ use twilight_util::builder::{
 use crate::{
     db::ModPkSystem,
     fronters::{
-        db::{self, delete_fronter_category},
+        db::delete_fronter_category,
         shared::{Fronters, FrontersMember},
     },
     notify::db::{
@@ -56,55 +56,6 @@ impl GuildNotification {
             Self::Private(_) => "private",
         }
     }
-}
-
-pub(crate) async fn update_fronter_categories(
-    db: &sqlx::PgPool,
-    discord_client: &Arc<Client>,
-    system: &ModPkSystem,
-    fronters: &Fronters,
-) -> Result<(), Error> {
-    let guild_categories = db::get_fronter_categories_for_system(db, system.uuid)
-        .await
-        .map_err(|err| {
-            format!(
-                "error fetching guilds for system {} from db: {}",
-                system.uuid, err
-            )
-        })?;
-
-    tracing::debug!(
-        "updating front categories for system {} in {} guilds",
-        system.uuid,
-        guild_categories.len(),
-    );
-
-    for guild_category in guild_categories {
-        metrics::counter!("pk:front-category", "type" => "total").increment(1);
-
-        if let Err(err) = update_fronters_for_guild(
-            db,
-            discord_client,
-            *guild_category.guild_id,
-            *guild_category.category_id,
-            fronters.members(),
-        )
-        .await
-        {
-            metrics::counter!("pk:front-category", "type" => "error").increment(1);
-            tracing::error!(
-                method = "update_fronter_categories",
-                "error updating fronters for guild {} category {}: {}",
-                guild_category.guild_id,
-                guild_category.category_id,
-                err
-            );
-        } else {
-            metrics::counter!("pk:front-category", "type" => "success").increment(1);
-        }
-    }
-
-    Ok(())
 }
 
 const MAX_FRONTERS_IN_MESSAGE: usize = 20;
@@ -365,7 +316,7 @@ pub(crate) async fn notify_front_change(
     Ok(())
 }
 
-async fn update_fronters_for_guild(
+pub(crate) async fn update_fronters_for_guild(
     db: &sqlx::PgPool,
     client: &Client,
     guild_id: Id<GuildMarker>,
