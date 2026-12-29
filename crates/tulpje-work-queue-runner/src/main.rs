@@ -10,8 +10,10 @@ use tracing::log::LevelFilter;
 
 use tulpje_common::version;
 use tulpje_mod_pluralkit::tasks::{
-    cleanup_systems::CleanupSystemsHandler, sync_fronter_category::SyncFronterCategoryHandler,
-    update_fronters::UpdateFrontersHandler, update_system::UpdateSystemHandler,
+    cleanup_systems::CleanupSystemsHandler,
+    send_front_change_notification::SendFrontChangeNotificationHandler,
+    sync_fronter_category::SyncFronterCategoryHandler, update_fronters::UpdateFrontersHandler,
+    update_system::UpdateSystemHandler,
 };
 use tulpje_work_queue::WorkerManager;
 
@@ -95,12 +97,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut mgr = WorkerManager::build(db.clone())
         .handle(CleanupSystemsHandler::new(db.clone()))
         .handle(UpdateSystemHandler::new(db.clone(), Arc::clone(&pk)))
-        .handle(UpdateFrontersHandler::new(
+        .handle(UpdateFrontersHandler::new(db.clone(), Arc::clone(&pk)))
+        .handle(SyncFronterCategoryHandler::new(
             db.clone(),
-            Arc::clone(&pk),
             Arc::clone(&discord),
         ))
-        .handle(SyncFronterCategoryHandler::new(
+        .handle(SendFrontChangeNotificationHandler::new(
             db.clone(),
             Arc::clone(&discord),
         ));

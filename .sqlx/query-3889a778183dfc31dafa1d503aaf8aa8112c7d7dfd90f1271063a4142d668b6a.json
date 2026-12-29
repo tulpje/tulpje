@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM pk_notify_systems WHERE system_uuid = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3889a778183dfc31dafa1d503aaf8aa8112c7d7dfd90f1271063a4142d668b6a"
+}

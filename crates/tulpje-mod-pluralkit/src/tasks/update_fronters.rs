@@ -8,16 +8,18 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
 use tulpje_work_queue::{Handler, Info, Job, Task};
-use twilight_http::Client;
 
 use crate::{
     db::{self, ModPkSystem},
     fronters::{
         db::{get_fronter_categories_for_system, get_fronters},
         shared::{FrontChange, Fronters, GetSystemFrontersError, update_system_fronters},
-        tasks::{notify_front_change, notify_front_private, notify_system_not_found},
     },
-    tasks::sync_fronter_category::SyncFronterCategory,
+    notify::db::{get_notify_guilds_for_system, remove_notify_system_from_all_guilds},
+    tasks::{
+        send_front_change_notification::{GuildNotification, SendFrontChangeNotification},
+        sync_fronter_category::SyncFronterCategory,
+    },
 };
 
 #[derive(Debug, Deserialize, Serialize, Hash)]
@@ -40,12 +42,50 @@ impl Task for UpdateFronters {
 pub struct UpdateFrontersHandler {
     db: PgPool,
     pk: Arc<PluralKit>,
-    discord: Arc<Client>,
 }
 
 impl UpdateFrontersHandler {
-    pub fn new(db: PgPool, pk: Arc<PluralKit>, discord: Arc<Client>) -> Self {
-        Self { db, pk, discord }
+    pub fn new(db: PgPool, pk: Arc<PluralKit>) -> Self {
+        Self { db, pk }
+    }
+
+    async fn notify_system_not_found(
+        &self,
+        system: &ModPkSystem,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.create_notification_jobs_for_system(system, &GuildNotification::NotFound)
+            .await?;
+
+        // remove system from guilds
+        remove_notify_system_from_all_guilds(&self.db, system.uuid).await?;
+
+        Ok(())
+    }
+    pub(crate) async fn notify_front_private(
+        &self,
+        system: &ModPkSystem,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.create_notification_jobs_for_system(system, &GuildNotification::Private)
+            .await?;
+
+        // remove system from guilds
+        remove_notify_system_from_all_guilds(&self.db, system.uuid).await?;
+
+        Ok(())
+    }
+
+    pub(crate) async fn notify_front_change(
+        &self,
+        system: &ModPkSystem,
+        fronters: &Fronters,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.create_notification_jobs_for_system(
+            system,
+            &GuildNotification::Switch(fronters.clone()),
+        )
+        .await?;
+
+        Ok(())
     }
 
     async fn create_sync_fronter_category_jobs(
@@ -88,6 +128,50 @@ impl UpdateFrontersHandler {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all)]
+    async fn create_notification_jobs_for_system(
+        &self,
+        system: &ModPkSystem,
+        notification: &GuildNotification,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let guilds = get_notify_guilds_for_system(&self.db, system.uuid).await?;
+
+        tracing::debug!(
+            method = "notify_front_change",
+            "notifying {} guilds about system {}: {}",
+            guilds.len(),
+            system.uuid,
+            notification.description()
+        );
+
+        for guild_id in guilds {
+            tracing::debug!(
+                "notifying guild {} for system {}: {}",
+                guild_id,
+                system.uuid,
+                notification.description()
+            );
+
+            if let Err(err) = Job::builder(
+                "discord",
+                SendFrontChangeNotification::new(system.uuid, guild_id, notification.clone()),
+            )
+            .create(&self.db)
+            .await
+            {
+                tracing::warn!(
+                    "error notifying guild {} for system {}: {}",
+                    guild_id,
+                    system.uuid,
+                    err
+                );
+                continue;
+            };
+        }
+
+        Ok(())
+    }
+
     async fn update(
         &self,
         system: ModPkSystem,
@@ -96,18 +180,18 @@ impl UpdateFrontersHandler {
             Ok(FrontChange::Changed(fronters)) => {
                 self.create_sync_fronter_category_jobs(&system, &fronters)
                     .await?;
-                notify_front_change(&self.db, &self.discord, &system, &fronters).await?;
+                self.notify_front_change(&system, &fronters).await?;
                 Ok(format!("fronters changed for system {}", system.uuid))
             }
             Ok(FrontChange::Unchanged) => {
                 Ok(format!("fronters unchanged for system {}", system.uuid))
             }
             Err(GetSystemFrontersError::Private(_)) => {
-                notify_front_private(&self.db, &self.discord, &system).await?;
+                self.notify_front_private(&system).await?;
                 Ok(format!("fronters for system {} private", system.uuid))
             }
             Err(GetSystemFrontersError::NotFound(_)) => {
-                notify_system_not_found(&self.db, &self.discord, &system).await?;
+                self.notify_system_not_found(&system).await?;
                 Ok(format!("system {} not found", system.uuid))
             }
             Err(err) => Err(format!("error updating system fronters: {err}").into()),

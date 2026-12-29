@@ -107,6 +107,7 @@ pub(crate) async fn remove_notify_system(
     Ok(())
 }
 
+#[expect(dead_code, reason = "useful utility function")]
 pub(crate) async fn remove_notify_system_from_guilds(
     db: &sqlx::PgPool,
     system_uuid: PluralKitUuid<SystemMarker>,
@@ -117,6 +118,20 @@ pub(crate) async fn remove_notify_system_from_guilds(
         "DELETE FROM pk_notify_systems WHERE system_uuid = $1 AND guild_id = ANY($2)",
         *system_uuid,
         &guild_ids
+    )
+    .execute(db)
+    .await?;
+
+    Ok(())
+}
+
+pub(crate) async fn remove_notify_system_from_all_guilds(
+    db: &sqlx::PgPool,
+    system_uuid: PluralKitUuid<SystemMarker>,
+) -> Result<(), Error> {
+    sqlx::query!(
+        "DELETE FROM pk_notify_systems WHERE system_uuid = $1",
+        *system_uuid,
     )
     .execute(db)
     .await?;
