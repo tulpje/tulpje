@@ -13,7 +13,9 @@ handler:
     contrib/run-local.py cargo run -p tulpje-handler
 worker:
   METRICS_LISTEN_ADDR=0.0.0.0:9002 \
-    contrib/run-local.py cargo run -p tulpje-work-queue-runner -- --queue cleanup,1
+    contrib/run-local.py cargo run -p tulpje-work-queue-runner -- \
+      --queue pluralkit,1 \
+      --queue cleanup,1
 
 test:
   contrib/run-local.py cargo nextest run -- --include-ignored

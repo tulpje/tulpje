@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Config {
     pub database_url: String,
+    pub discord_token: String,
+    pub discord_proxy: String,
 }
 
 impl Config {

@@ -3487,6 +3487,7 @@ dependencies = [
  "tulpje-common",
  "tulpje-mod-pluralkit",
  "tulpje-work-queue",
+ "twilight-http",
 ]
 
 [[package]]

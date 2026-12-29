@@ -1,7 +1,6 @@
 use std::{slice, sync::Arc};
 
-use pluralkit_rs::{PluralKit, models::Member};
-use tracing::instrument;
+use pluralkit_rs::models::Member;
 use tulpje_lib::util::{ERROR_UNKNOWN_CHANNEL, get_json_error_code, warning_message};
 use twilight_http::Client;
 use twilight_model::{
@@ -26,7 +25,7 @@ use crate::{
     db::ModPkSystem,
     fronters::{
         db::{self, delete_fronter_category},
-        shared::{FrontChange, GetSystemFrontersError, Switch, update_system_fronters},
+        shared::Switch,
     },
     notify::db::{
         self as notify_db, delete_notify_channel, delete_notify_systems, get_notify_channel,
@@ -61,7 +60,7 @@ impl GuildNotification {
     }
 }
 
-async fn update_fronter_categories(
+pub(crate) async fn update_fronter_categories(
     db: &sqlx::PgPool,
     discord_client: &Arc<Client>,
     system: &ModPkSystem,
@@ -316,7 +315,7 @@ async fn notify_guild(
     }
 }
 
-async fn notify_system_not_found(
+pub(crate) async fn notify_system_not_found(
     db: &sqlx::PgPool,
     discord_client: &Arc<Client>,
     system: &ModPkSystem,
@@ -335,7 +334,7 @@ async fn notify_system_not_found(
 
     Ok(())
 }
-async fn notify_front_private(
+pub(crate) async fn notify_front_private(
     db: &sqlx::PgPool,
     discord_client: &Arc<Client>,
     system: &ModPkSystem,
@@ -355,7 +354,7 @@ async fn notify_front_private(
     Ok(())
 }
 
-async fn notify_front_change(
+pub(crate) async fn notify_front_change(
     db: &sqlx::PgPool,
     discord_client: &Arc<Client>,
     system: &ModPkSystem,
@@ -364,38 +363,6 @@ async fn notify_front_change(
     let notification = GuildNotification::Switch(create_front_change_embed(system, switch)?.into());
     notify_guilds_for_system(db, discord_client, system, &notification).await?;
 
-    Ok(())
-}
-
-#[instrument("process-system", skip_all, fields(system=%system.uuid))]
-pub(crate) async fn process_system(
-    db: &sqlx::PgPool,
-    pk_client: &PluralKit,
-    discord_client: &Arc<Client>,
-    system: &ModPkSystem,
-) -> Result<(), Error> {
-    let changed = match update_system_fronters(db, system, pk_client).await {
-        Ok(changed) => changed,
-        Err(GetSystemFrontersError::Private(_)) => {
-            notify_front_private(db, discord_client, system).await?;
-            return Ok(());
-        }
-        Err(GetSystemFrontersError::NotFound(_)) => {
-            notify_system_not_found(db, discord_client, system).await?;
-            return Ok(());
-        }
-        Err(err) => return Err(format!("error updating system fronters: {err}").into()),
-    };
-    match changed {
-        FrontChange::Changed(switch) => {
-            tracing::debug!("fronters changed for system {}", system.uuid);
-            update_fronter_categories(db, discord_client, system, &switch).await?;
-            notify_front_change(db, discord_client, system, &switch).await?;
-        }
-        FrontChange::Unchanged => {
-            tracing::debug!("fronters unchanged for system {}", system.uuid);
-        }
-    }
     Ok(())
 }
 

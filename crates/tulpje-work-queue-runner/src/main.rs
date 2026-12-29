@@ -10,7 +10,8 @@ use tracing::log::LevelFilter;
 
 use tulpje_common::version;
 use tulpje_mod_pluralkit::tasks::{
-    cleanup_systems::CleanupSystemsHandler, update_system::UpdateSystemHandler,
+    cleanup_systems::CleanupSystemsHandler, update_fronters::UpdateFrontersHandler,
+    update_system::UpdateSystemHandler,
 };
 use tulpje_work_queue::WorkerManager;
 
@@ -81,10 +82,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             .expect("failed to create PluralKit client"),
     );
 
+    // set up discord api client
+    let discord = Arc::new(
+        twilight_http::Client::builder()
+            .proxy(config.discord_proxy, true)
+            .token(config.discord_token)
+            .ratelimiter(None)
+            .build(),
+    );
+
     // assemble the work manager
     let mut mgr = WorkerManager::build(db.clone())
         .handle(CleanupSystemsHandler::new(db.clone()))
-        .handle(UpdateSystemHandler::new(db.clone(), Arc::clone(&pk)));
+        .handle(UpdateSystemHandler::new(db.clone(), Arc::clone(&pk)))
+        .handle(UpdateFrontersHandler::new(
+            db.clone(),
+            Arc::clone(&pk),
+            Arc::clone(&discord),
+        ));
     for queue in args.queue {
         mgr = mgr.queue(queue.name, queue.parallelism);
     }
