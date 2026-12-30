@@ -1,7 +1,5 @@
 use std::{slice, sync::Arc};
 
-use chrono::NaiveDateTime;
-use pluralkit_rs::models::Member;
 use tulpje_lib::util::{ERROR_UNKNOWN_CHANNEL, get_json_error_code, warning_message};
 use twilight_http::Client;
 use twilight_model::{
@@ -26,12 +24,11 @@ use crate::{
     db::ModPkSystem,
     fronters::{
         db::{self, delete_fronter_category},
-        shared::Fronters,
+        shared::{Fronters, FrontersMember},
     },
     notify::db::{
         self as notify_db, delete_notify_channel, delete_notify_systems, get_notify_channel,
     },
-    util::get_member_name,
 };
 
 // type of notification we're sending to the guild
@@ -123,7 +120,7 @@ fn create_front_change_component(
     let mut embed_lines = vec![format!("### Switch: {system_name}",)];
 
     for member in switch.members().iter().take(MAX_FRONTERS_IN_MESSAGE) {
-        embed_lines.push(format!("* {}", get_member_name(member)));
+        embed_lines.push(format!("* {}", member.name()));
     }
 
     if switch.members().len() > MAX_FRONTERS_IN_MESSAGE {
@@ -193,7 +190,7 @@ fn create_front_change_embed(system: &ModPkSystem, fronters: &Fronters) -> Resul
 
     let mut embed_parts = Vec::new();
     for member in fronters.members().iter().take(MAX_FRONTERS_IN_MESSAGE) {
-        embed_parts.push(format!("* {}", get_member_name(member)));
+        embed_parts.push(format!("* {}", member.name()));
     }
 
     if fronters.members().len() > MAX_FRONTERS_IN_MESSAGE {
@@ -373,7 +370,7 @@ async fn update_fronters_for_guild(
     client: &Client,
     guild_id: Id<GuildMarker>,
     category_id: Id<ChannelMarker>,
-    members: &[Member],
+    members: &[FrontersMember],
 ) -> Result<(), Error> {
     let guild = client.guild(guild_id).await?.model().await?;
 

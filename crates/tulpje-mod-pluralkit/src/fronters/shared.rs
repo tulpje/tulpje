@@ -2,12 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{NaiveDateTime, Utc};
 use jiff_chrono_conversions::ToChrono as _;
-use pluralkit_rs::models::marker::SystemMarker;
-use pluralkit_rs::models::{PluralKitUuid, SwitchWithMembers};
+use pluralkit_rs::models::marker::{MemberMarker, SystemMarker};
+use pluralkit_rs::models::{PluralKitId, PluralKitUuid, SwitchWithMembers};
 use pluralkit_rs::{
     PluralKit,
     models::{Member, PluralKitError, SystemRef},
 };
+use serde::{Deserialize, Serialize};
 use tracing::Level;
 use twilight_http::Client;
 use twilight_http::response::StatusCode;
@@ -20,7 +21,6 @@ use tulpje_framework::Error;
 
 use super::db;
 use crate::db::ModPkSystem;
-use crate::util::get_member_name;
 use tulpje_lib::{context::CommandContext, responses};
 
 pub(super) async fn get_fronter_channels(
@@ -44,8 +44,8 @@ pub(super) async fn get_fronter_channels(
 fn debug_fronter_order(
     guild: &Guild,
     fronter_channels: &[Channel],
-    desired_fronters: &[String],
-    fronter_pos_map: &HashMap<String, u16>,
+    desired_fronters: &[&str],
+    fronter_pos_map: &HashMap<&str, u16>,
 ) {
     tracing::trace!("fronters for '{}' ({})", guild.name, guild.id);
     tracing::trace!("  fronter_channels");
@@ -67,7 +67,7 @@ fn debug_fronter_order(
     }
 
     tracing::trace!("  fronter_pos_map");
-    let mut sorted_fronter_pos_map: Vec<(String, u16)> =
+    let mut sorted_fronter_pos_map: Vec<(&str, u16)> =
         fronter_pos_map.clone().into_iter().collect();
     sorted_fronter_pos_map.sort_by_key(|f| f.1);
 
@@ -80,28 +80,28 @@ pub(super) async fn update_fronter_channels(
     client: &Client,
     guild: &Guild,
     cat: &Channel,
-    members: &[Member],
+    members: &[FrontersMember],
 ) -> Result<(), Error> {
     let fronter_channels = get_fronter_channels(client, guild.id, cat.id).await?;
-    let desired_fronters: Vec<_> = members.iter().map(get_member_name).collect();
+    let desired_fronters: Vec<_> = members.iter().map(FrontersMember::name).collect();
 
-    let current_fronters: HashSet<String> = fronter_channels
+    let current_fronters: HashSet<&str> = fronter_channels
         .iter()
-        .map(|c| c.name.clone().expect("guild channels have names"))
+        .map(|c| c.name.as_ref().expect("guild channels have names").as_ref())
         .collect();
 
     // map fronter names to desired channel positions
-    let mut fronter_channel_map: HashMap<String, Channel> = fronter_channels
+    let mut fronter_channel_map: HashMap<&str, Channel> = fronter_channels
         .iter()
         .map(|c| {
             (
-                c.name.clone().expect("guild channels have names"),
+                c.name.as_ref().expect("guild channels have names").as_ref(),
                 c.to_owned(),
             )
         })
         .collect();
 
-    let fronter_pos_map: HashMap<String, u16> = desired_fronters
+    let fronter_pos_map: HashMap<&str, u16> = desired_fronters
         .iter()
         .enumerate()
         // WARN: could this result in a panic/error? usize into u16
@@ -128,7 +128,7 @@ pub(super) async fn update_fronter_channels(
             clippy::indexing_slicing,
             reason = "`delete_fronters` should only contain keys from `fronter_channel_map`"
         )]
-        let channel = &fronter_channel_map[fronter];
+        let channel = &fronter_channel_map[*fronter];
 
         client.delete_channel(channel.id).await.map_err(|err| {
             format!(
@@ -137,7 +137,7 @@ pub(super) async fn update_fronter_channels(
             )
         })?;
 
-        fronter_channel_map.remove(fronter);
+        fronter_channel_map.remove(*fronter);
     }
 
     // create new channels
@@ -232,8 +232,36 @@ pub(crate) enum GetSystemFrontersError {
     Other(#[from] Error),
 }
 
+#[derive(Debug, Clone, Hash, Serialize, Deserialize)]
+pub(crate) struct FrontersMember {
+    pub(crate) id: PluralKitId<MemberMarker>,
+    pub(crate) uuid: PluralKitUuid<MemberMarker>,
+    pub(crate) name: String,
+    pub(crate) display_name: Option<String>,
+}
+
+impl FrontersMember {
+    pub(crate) fn name(&self) -> &str {
+        self.display_name
+            .as_ref()
+            .map_or_else(|| &self.name, |display_name| display_name)
+    }
+}
+
+impl From<Member> for FrontersMember {
+    fn from(value: Member) -> Self {
+        Self {
+            id: value.id,
+            uuid: value.uuid,
+            name: value.name,
+            display_name: value.display_name,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Hash, Serialize, Deserialize)]
 pub(crate) enum Fronters {
-    Some(Vec<Member>, NaiveDateTime),
+    Some(Vec<FrontersMember>, NaiveDateTime),
     None,
 }
 
@@ -245,9 +273,9 @@ impl Fronters {
         }
     }
 
-    pub(crate) fn members(&self) -> &[Member] {
+    pub(crate) fn members(&self) -> &[FrontersMember] {
         match self {
-            Self::Some(members, _) => &members,
+            Self::Some(members, _) => members,
             Self::None => &[],
         }
     }
@@ -255,7 +283,14 @@ impl Fronters {
 
 impl From<SwitchWithMembers> for Fronters {
     fn from(value: SwitchWithMembers) -> Self {
-        Self::Some(value.members, value.timestamp.to_chrono())
+        Self::Some(
+            value
+                .members
+                .into_iter()
+                .map(FrontersMember::from)
+                .collect(),
+            value.timestamp.to_chrono(),
+        )
     }
 }
 

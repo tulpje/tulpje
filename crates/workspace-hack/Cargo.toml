@@ -18,7 +18,7 @@ publish = false
 base64 = { version = "0.22" }
 bitflags = { version = "2", default-features = false, features = ["serde"] }
 byteorder = { version = "1", default-features = false, features = ["std"] }
-chrono = { version = "0.4" }
+chrono = { version = "0.4", features = ["serde"] }
 crossbeam-utils = { version = "0.8" }
 crypto-common = { version = "0.1", default-features = false, features = ["std"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["std"] }
@@ -70,7 +70,7 @@ base64 = { version = "0.22" }
 bitflags = { version = "2", default-features = false, features = ["serde"] }
 byteorder = { version = "1", default-features = false, features = ["std"] }
 cc = { version = "1", default-features = false, features = ["parallel"] }
-chrono = { version = "0.4" }
+chrono = { version = "0.4", features = ["serde"] }
 crossbeam-utils = { version = "0.8" }
 crypto-common = { version = "0.1", default-features = false, features = ["std"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["std"] }
