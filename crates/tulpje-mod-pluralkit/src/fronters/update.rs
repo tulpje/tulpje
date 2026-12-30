@@ -8,7 +8,7 @@ use tulpje_lib::{
 use super::{db, shared::update_fronter_channels};
 use crate::{
     db::{get_guild_settings_for_id, get_system},
-    fronters::shared::{GetSystemFrontersError, get_system_fronters},
+    fronters::shared::{Fronters, GetSystemFrontersError, get_system_fronters},
 };
 
 pub(crate) async fn handle(ctx: CommandContext) -> Result<(), Error> {
@@ -66,8 +66,8 @@ pub(crate) async fn handle(ctx: CommandContext) -> Result<(), Error> {
 
     // TODO: Fix horrible deduplication between this and `update_system_fronters`
     let members = match get_system_fronters(&ctx.services.pk, gs.system_uuid).await {
-        Ok(Some(fronters)) => fronters.members,
-        Ok(None) => Vec::new(),
+        Ok(Fronters::Some(members, _)) => members,
+        Ok(Fronters::None) => Vec::new(),
         Err(GetSystemFrontersError::Private(_)) => {
             responses::error(
                 &ctx,

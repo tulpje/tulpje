@@ -1,9 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDateTime, Utc};
 use jiff_chrono_conversions::ToChrono as _;
-use pluralkit_rs::models::PluralKitUuid;
 use pluralkit_rs::models::marker::SystemMarker;
+use pluralkit_rs::models::{PluralKitUuid, SwitchWithMembers};
 use pluralkit_rs::{
     PluralKit,
     models::{Member, PluralKitError, SystemRef},
@@ -232,22 +232,44 @@ pub(crate) enum GetSystemFrontersError {
     Other(#[from] Error),
 }
 
-pub(crate) struct Fronters {
-    pub(crate) members: Vec<Member>,
-    pub(crate) timestamp: chrono::NaiveDateTime,
+pub(crate) enum Fronters {
+    Some(Vec<Member>, NaiveDateTime),
+    None,
+}
+
+impl Fronters {
+    pub(crate) fn timestamp(&self) -> NaiveDateTime {
+        match self {
+            Self::Some(_, timestamp) => *timestamp,
+            Self::None => Utc::now().naive_utc(),
+        }
+    }
+
+    pub(crate) fn members(&self) -> &[Member] {
+        match self {
+            Self::Some(members, _) => &members,
+            Self::None => &[],
+        }
+    }
+}
+
+impl From<SwitchWithMembers> for Fronters {
+    fn from(value: SwitchWithMembers) -> Self {
+        Self::Some(value.members, value.timestamp.to_chrono())
+    }
 }
 
 pub(crate) async fn get_system_fronters(
     client: &PluralKit,
     system_uuid: PluralKitUuid<SystemMarker>,
-) -> Result<Option<Fronters>, GetSystemFrontersError> {
+) -> Result<Fronters, GetSystemFrontersError> {
     let switch = match client
         .get_current_system_fronters(&system_uuid.into())
         .await
     {
         Ok(response) => {
             if response.response().status().as_u16() == StatusCode::NO_CONTENT {
-                return Ok(None);
+                return Ok(Fronters::None);
             }
 
             Ok::<_, GetSystemFrontersError>(
@@ -270,20 +292,12 @@ pub(crate) async fn get_system_fronters(
         Err(err) => Err(GetSystemFrontersError::Other(err.into())),
     }?;
 
-    Ok(Some(Fronters {
-        members: switch.members,
-        timestamp: switch.timestamp.to_chrono(),
-    }))
+    Ok(Fronters::from(switch))
 }
 
 pub(crate) enum FrontChange {
     Unchanged,
-    Changed(Switch),
-}
-
-pub(crate) struct Switch {
-    pub(crate) fronters: Vec<Member>,
-    pub(crate) timestamp: NaiveDateTime,
+    Changed(Fronters),
 }
 
 pub(crate) async fn update_system_fronters(
@@ -291,7 +305,7 @@ pub(crate) async fn update_system_fronters(
     system: &ModPkSystem,
     client: &PluralKit,
 ) -> Result<FrontChange, GetSystemFrontersError> {
-    let fronters: Option<Fronters> = match get_system_fronters(client, system.uuid).await {
+    let fronters: Fronters = match get_system_fronters(client, system.uuid).await {
         Ok(fronters) => Ok(fronters),
         Err(err @ GetSystemFrontersError::Private(uuid))
         | Err(err @ GetSystemFrontersError::NotFound(uuid)) => {
@@ -303,19 +317,12 @@ pub(crate) async fn update_system_fronters(
         Err(err) => Err(err),
     }?;
 
-    let fronter_uuids: Vec<_> = fronters
-        .as_ref()
-        .map_or_else(Vec::new, |f| f.members.iter().map(|f| f.uuid).collect());
+    let fronter_uuids: Vec<_> = fronters.members().iter().map(|f| f.uuid).collect();
 
     if db::did_fronters_change(db, system.uuid, &fronter_uuids).await? {
         // update the fronters in the db if they changed
         db::update_fronters(db, system.uuid, &fronter_uuids).await?;
-        Ok(FrontChange::Changed(Switch {
-            timestamp: fronters
-                .as_ref()
-                .map_or_else(|| chrono::Utc::now().naive_utc(), |f| f.timestamp),
-            fronters: fronters.map_or_else(Vec::new, |f| f.members),
-        }))
+        Ok(FrontChange::Changed(fronters))
     } else {
         // otherwise just update the `updated_at` timestamp
         db::update_fronters_timestamp(db, system.uuid).await?;

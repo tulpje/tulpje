@@ -1,5 +1,6 @@
 use std::{slice, sync::Arc};
 
+use chrono::NaiveDateTime;
 use pluralkit_rs::models::Member;
 use tulpje_lib::util::{ERROR_UNKNOWN_CHANNEL, get_json_error_code, warning_message};
 use twilight_http::Client;
@@ -25,7 +26,7 @@ use crate::{
     db::ModPkSystem,
     fronters::{
         db::{self, delete_fronter_category},
-        shared::Switch,
+        shared::Fronters,
     },
     notify::db::{
         self as notify_db, delete_notify_channel, delete_notify_systems, get_notify_channel,
@@ -64,7 +65,7 @@ pub(crate) async fn update_fronter_categories(
     db: &sqlx::PgPool,
     discord_client: &Arc<Client>,
     system: &ModPkSystem,
-    switch: &Switch,
+    fronters: &Fronters,
 ) -> Result<(), Error> {
     let guild_categories = db::get_fronter_categories_for_system(db, system.uuid)
         .await
@@ -89,7 +90,7 @@ pub(crate) async fn update_fronter_categories(
             discord_client,
             *guild_category.guild_id,
             *guild_category.category_id,
-            &switch.fronters,
+            fronters.members(),
         )
         .await
         {
@@ -116,23 +117,23 @@ const MAX_FRONTERS_IN_MESSAGE: usize = 20;
 )]
 fn create_front_change_component(
     system: &ModPkSystem,
-    switch: &Switch,
+    switch: &Fronters,
 ) -> Result<Component, Error> {
     let system_name = system.name.as_ref().unwrap_or(&system.id);
     let mut embed_lines = vec![format!("### Switch: {system_name}",)];
 
-    for member in switch.fronters.iter().take(MAX_FRONTERS_IN_MESSAGE) {
+    for member in switch.members().iter().take(MAX_FRONTERS_IN_MESSAGE) {
         embed_lines.push(format!("* {}", get_member_name(member)));
     }
 
-    if switch.fronters.len() > MAX_FRONTERS_IN_MESSAGE {
+    if switch.members().len() > MAX_FRONTERS_IN_MESSAGE {
         embed_lines.push(format!(
             "-# and {} more",
-            switch.fronters.len() - MAX_FRONTERS_IN_MESSAGE
+            switch.members().len() - MAX_FRONTERS_IN_MESSAGE
         ));
     }
 
-    let unix_time_secs = switch.timestamp.and_utc().timestamp();
+    let unix_time_secs = switch.timestamp().and_utc().timestamp();
 
     let front_list = TextDisplay {
         id: None,
@@ -177,7 +178,7 @@ fn create_front_change_component(
 
 // NOTE: We're using this because new components don't show in
 //       mobile notifications and embeds do
-fn create_front_change_embed(system: &ModPkSystem, switch: &Switch) -> Result<Embed, Error> {
+fn create_front_change_embed(system: &ModPkSystem, fronters: &Fronters) -> Result<Embed, Error> {
     let mut builder = EmbedBuilder::new().title(format!(
         "Switch: {}",
         system.name.as_ref().unwrap_or(&system.id)
@@ -191,21 +192,21 @@ fn create_front_change_embed(system: &ModPkSystem, switch: &Switch) -> Result<Em
     }
 
     let mut embed_parts = Vec::new();
-    for member in switch.fronters.iter().take(MAX_FRONTERS_IN_MESSAGE) {
+    for member in fronters.members().iter().take(MAX_FRONTERS_IN_MESSAGE) {
         embed_parts.push(format!("* {}", get_member_name(member)));
     }
 
-    if switch.fronters.len() > MAX_FRONTERS_IN_MESSAGE {
+    if fronters.members().len() > MAX_FRONTERS_IN_MESSAGE {
         embed_parts.push(format!(
             "-# and {} more",
-            switch.fronters.len() - MAX_FRONTERS_IN_MESSAGE
+            fronters.members().len() - MAX_FRONTERS_IN_MESSAGE
         ));
     }
 
     Ok(builder
         .description(embed_parts.join("\n"))
         .timestamp(Timestamp::from_secs(
-            switch.timestamp.and_utc().timestamp(),
+            fronters.timestamp().and_utc().timestamp(),
         )?)
         .validate()?
         .build())
@@ -358,9 +359,10 @@ pub(crate) async fn notify_front_change(
     db: &sqlx::PgPool,
     discord_client: &Arc<Client>,
     system: &ModPkSystem,
-    switch: &Switch,
+    fronters: &Fronters,
 ) -> Result<(), Error> {
-    let notification = GuildNotification::Switch(create_front_change_embed(system, switch)?.into());
+    let notification =
+        GuildNotification::Switch(create_front_change_embed(system, fronters)?.into());
     notify_guilds_for_system(db, discord_client, system, &notification).await?;
 
     Ok(())
