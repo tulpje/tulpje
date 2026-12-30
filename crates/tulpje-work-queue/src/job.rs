@@ -1,11 +1,18 @@
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use sqlx::{PgExecutor, types::Json};
-use std::hash::{DefaultHasher, Hash, Hasher as _};
+use sqlx::{PgExecutor, PgPool, types::Json};
+use std::{
+    hash::{DefaultHasher, Hash, Hasher as _},
+    time::Duration,
+};
 use uuid::Uuid;
 
 use tulpje_framework::Error;
 
-use crate::{job_builder::JobBuilder, task::Task};
+use crate::{
+    job_builder::JobBuilder,
+    job_result::{self, JobResult},
+    task::Task,
+};
 
 pub(crate) const DEFAULT_PRIORITY: u8 = 50;
 pub(crate) const DEFAULT_RETRIES: u8 = 3;
@@ -50,12 +57,39 @@ pub struct Job<T> {
     pub finished_at: Option<jiff::civil::DateTime>,
 }
 
-impl<T> Job<T> {
-    pub fn builder(queue: impl Into<String>, data: T) -> JobBuilder<T>
-    where
-        T: Task + DeserializeOwned + Serialize + Hash + Send + Sync + Unpin,
-    {
+impl<T> Job<T>
+where
+    T: Task + DeserializeOwned + Serialize + Hash + Send + Sync + Unpin,
+{
+    pub fn builder(queue: impl Into<String>, data: T) -> JobBuilder<T> {
         JobBuilder::new(queue, data)
+    }
+
+    pub async fn wait(
+        &self,
+        db: PgPool,
+    ) -> Result<JobResult, Box<dyn std::error::Error + Send + Sync>> {
+        loop {
+            let job = find_by_uuid::<T>(&db, self.uuid)
+                .await?
+                .ok_or_else(|| format!("couldn't find job {}", self.uuid))?;
+
+            if job.status == JobStatus::Processed || job.status == JobStatus::Dead {
+                break;
+            }
+
+            tracing::debug!(
+                "waiting for job {} ({}) on queue {} to complete",
+                self.uuid,
+                self.name,
+                self.queue
+            );
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+
+        Ok(job_result::find_latest_by_job_uuid(&db, self.uuid)
+            .await?
+            .ok_or_else(|| format!("couldn't find result for job {}", self.uuid))?)
     }
 }
 

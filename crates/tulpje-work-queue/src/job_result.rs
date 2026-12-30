@@ -68,6 +68,20 @@ pub(crate) async fn find_by_job_uuid(
     .await?)
 }
 
+pub(crate) async fn find_latest_by_job_uuid(
+    exec: impl PgExecutor<'_>,
+    job_uuid: Uuid,
+) -> Result<Option<JobResult>, Error> {
+    Ok(sqlx::query_file_as!(
+        DbJobResult,
+        "src/queries/job_result__select_latest_by_job_uuid.sql",
+        job_uuid
+    )
+    .map(|v| v.into())
+    .fetch_optional(exec)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
